@@ -165,6 +165,14 @@ body.detail-open #home{transform:scale(.92) translateX(-8%);filter:blur(6px) bri
 .card:hover{border-color:rgba(255,255,255,.24)}
 .card::before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:3px;border-radius:0 3px 3px 0;background:var(--p,var(--bassa))}
 .card.flash{animation:card-in .65s var(--ease) both,flash 1.6s var(--ease)}
+.sw{position:relative;border-radius:22px;transition:height .35s var(--ease),margin .35s var(--ease),opacity .3s}
+.sw-bg{position:absolute;inset:0;border-radius:22px;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-right:24px;font-weight:700;font-size:14px;color:#fff;background:linear-gradient(90deg,rgba(124,92,240,0) 30%,#7c5cf0);opacity:0;pointer-events:none}
+.sw-bg svg{transition:transform .25s var(--spring)}
+.sw-bg.go svg{transform:scale(1.25)}
+.card.drag{transition:none!important;animation:none!important}
+.card.snap{transition:transform .45s var(--spring)!important}
+.card.gone{transition:transform .3s var(--ease),opacity .3s!important;opacity:0}
+#toast button{margin-left:12px;font-weight:700;color:var(--acc2);text-decoration:underline;text-underline-offset:3px}
 @keyframes card-in{from{transform:translateY(18px) scale(.98);opacity:0}}
 @keyframes flash{0%{background:#2a1f4a;border-color:var(--acc)}}
 .row{display:flex;align-items:center;gap:10px}
@@ -234,6 +242,14 @@ body.detail-open #detail{transform:none}
 .compose .in-wrap{max-width:720px;margin:0 auto}
 .draft-label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--mute);margin-bottom:6px}
 .draft-label b{color:var(--acc);font-weight:700}
+.opts{display:flex;gap:6px;overflow-x:auto;margin:0 -14px 8px;padding:2px 14px;scrollbar-width:none}
+.opts::-webkit-scrollbar{display:none}
+.opt{flex:none;height:32px;padding:0 13px;border-radius:999px;border:1px solid var(--gline);background:var(--glass);color:var(--mute);font-size:13px;font-weight:600;transition:all .35s var(--spring);opacity:0;transform:translateY(6px);animation:optin .45s var(--spring) forwards}
+.opt.on{background:rgba(167,139,250,.2);border-color:#a78bfa88;color:var(--ink)}
+.opt:active{transform:scale(.94)}
+@keyframes optin{to{opacity:1;transform:none}}
+#draft.swap{animation:swap .35s var(--ease)}
+@keyframes swap{0%{opacity:.2;transform:translateY(4px)}100%{opacity:1;transform:none}}
 .compose textarea{width:100%;min-height:76px;max-height:180px;resize:none;border-radius:16px;border:1px solid var(--gline);background:var(--glass);padding:12px 14px;outline:none;line-height:1.4;transition:border-color .3s,box-shadow .3s}
 .compose textarea:focus{border-color:var(--acc);box-shadow:0 0 0 4px #a78bfa26}
 .actions{display:flex;gap:8px;margin-top:10px}
@@ -258,6 +274,7 @@ body.detail-open #detail{transform:none}
   <div class="compose">
     <div class="in-wrap">
       <div class="draft-label"><span id="draftHint"><b>Bozza dell'agente</b> · modificala come vuoi</span><button id="clearDraft" class="hidden" style="color:var(--mute);font-size:12px">Svuota</button></div>
+      <div class="opts" id="opts"></div>
       <textarea id="draft" placeholder="Scrivi una risposta…"></textarea>
       <div class="actions">
         <button class="ghost" id="copyOnly" aria-label="Copia testo">Copia</button>
@@ -298,7 +315,8 @@ body.detail-open #detail{transform:none}
 <!-- toast -->
 <style>
 #toast{backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);position:fixed;left:50%;bottom:calc(24px + var(--sb));z-index:9;transform:translate(-50%,150%);background:var(--ink);color:var(--dark);font-weight:600;font-size:14px;padding:12px 18px;border-radius:999px;transition:transform .5s var(--spring),opacity .3s;max-width:90vw;text-align:center;opacity:0}
-#toast.on{transform:translate(-50%,0);opacity:1}
+#toast.on{transform:translate(-50%,0);opacity:1;pointer-events:auto}
+#toast{pointer-events:none;white-space:nowrap;display:flex;align-items:center}
 </style>
 <div id="toast"></div>
 
@@ -325,7 +343,11 @@ const ICONS = {
 };
 
 // ---------- util ----------
-const toast = (t) => { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); };
+const toast = (t, undo) => {
+  const el = $("toast"); el.textContent = t;
+  if (undo) { const b = document.createElement("button"); b.textContent = "Annulla"; b.onclick = () => { el.classList.remove("on"); undo(); }; el.appendChild(b); }
+  el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), undo ? 4500 : 2600);
+};
 const fmtTime = (iso) => {
   if (!iso) return "";
   const d = new Date(iso), now = new Date();
@@ -412,11 +434,11 @@ function renderList(flashId) {
   }
   $("list").innerHTML = items.map((c, i) => {
     const p = c.priority || "bassa";
-    return `<button class="card p-${p} ${c.id === flashId ? "flash" : ""}" data-id="${esc(c.id)}" style="animation-delay:${Math.min(i, 10) * 45}ms">
+    return `<div class="sw" data-id="${esc(c.id)}"><div class="sw-bg"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18v13H3zM1 3h22v4H1zM10 12h4"/></svg>${c.archived ? "Ripristina" : "Archivia"}</div><button class="card p-${p} ${c.id === flashId ? "flash" : ""}" data-id="${esc(c.id)}" style="animation-delay:${Math.min(i, 10) * 45}ms">
       <div class="row">${p === "urgente" ? '<span class="dot-urg"></span>' : ""}<span class="name">${esc(c.contact_name || c.phone || "Sconosciuto")}</span><span class="time">${esc(fmtTime(c.last_message_at))}</span>${c.unread_count ? `<span class="badge">${Number(c.unread_count)}</span>` : ""}</div>
       <div class="sum">${esc(c.summary || "L'agente sta leggendo la chat…")}</div>
       <div class="tags"><span class="tag p">${esc(p)}</span>${c.needs_reply ? '<span class="tag reply">da rispondere</span>' : ""}${c.category ? `<span class="tag c c-${esc(c.category)}">${esc(c.category)}</span>` : ""}${c.reminder ? '<span class="tag">promemoria</span>' : ""}</div>
-    </button>`;
+    </button></div>`;
   }).join("");
   if (hadCards) $("list").querySelectorAll(".card").forEach((el) => {
     const t = before[el.dataset.id]; if (t === undefined) return;
@@ -433,7 +455,8 @@ async function openChat(id) {
   $("dName").textContent = current.contact_name || current.phone || "Sconosciuto";
   $("dPhone").textContent = current.phone ? "+" + current.phone : "";
   renderInsight();
-  $("draft").value = current.suggested_reply || "";
+  $("draft").value = current.reply_options?.[0]?.text || current.suggested_reply || "";
+  renderOpts(0);
   $("clearDraft").classList.toggle("hidden", !current.suggested_reply);
   setDraftHint();
   updateSendState();
@@ -474,11 +497,22 @@ function closeChat(fromPop) {
   if (!fromPop && history.state?.chat) history.back();
 }
 
+function renderOpts(selected = 0) {
+  const o = (current?.reply_options || []).filter((x) => x && x.text);
+  $("opts").classList.toggle("hidden", o.length < 2);
+  $("opts").innerHTML = o.map((x, i) => `<button class="opt ${i === selected ? "on" : ""}" data-i="${i}" style="animation-delay:${i * 60}ms">${esc(x.label)}</button>`).join("");
+}
+function pickOpt(i) {
+  const o = current?.reply_options?.[i]; if (!o) return;
+  const d = $("draft"); d.value = o.text; d.classList.remove("swap"); void d.offsetWidth; d.classList.add("swap");
+  $("opts").querySelectorAll(".opt").forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === i));
+  confirmArm = null; updateSendState();
+}
 function setDraftHint() {
   if (!current) return;
   $("draftHint").innerHTML = !current.suggested_reply ? "Scrivi una risposta"
-    : current.needs_reply ? "<b>Bozza dell'agente</b> · modificala come vuoi"
-    : "<b>Bozza dell'agente</b> · non serve rispondere, ma è pronta";
+    : current.needs_reply ? "<b>Bozze dell'agente</b> · scegli e modifica come vuoi"
+    : "<b>Bozze dell'agente</b> · non serve rispondere, ma sono pronte";
 }
 function updateSendState() {
   const ok = current && within24h(current);
@@ -521,14 +555,16 @@ async function send() {
   setTimeout(loadThread, 1500);
 }
 
+async function setArchived(c, val, withUndo = true) {
+  c.archived = val;
+  if (!DEMO) sb.from("conversations").update({ archived: val }).eq("id", c.id).then(({ error }) => { if (error) toast("Non salvato, riprova"); });
+  renderList();
+  const name = c.contact_name || "Chat";
+  toast(val ? `${name} archiviata` : `${name} ripristinata`, withUndo ? () => setArchived(c, !val, false) : null);
+}
 async function archive() {
   if (!current) return;
-  const c = current;
-  if (c.archived) { c.archived = false; if (!DEMO) await sb.from("conversations").update({ archived: false }).eq("id", c.id); toast("Ripristinata"); closeChat(); renderList(); return; }
-  c.archived = true;
-  if (!DEMO) await sb.from("conversations").update({ archived: true }).eq("id", c.id);
-  toast("Archiviata: torna fuori al prossimo messaggio");
-  closeChat(); renderList();
+  const c = current; closeChat(); setArchived(c, !c.archived);
 }
 
 // ---------- dati ----------
@@ -554,7 +590,7 @@ function subscribe() {
       renderList(row.id);
       if (current?.id === row.id) {
         current = convs.find((c) => c.id === row.id); renderInsight();
-        if (!$("draft").value && current.suggested_reply) { $("draft").value = current.suggested_reply; setDraftHint(); }
+        if (!$("draft").value && (current.reply_options?.[0]?.text || current.suggested_reply)) { $("draft").value = current.reply_options?.[0]?.text || current.suggested_reply; setDraftHint(); renderOpts(0); }
         updateSendState();
       }
     })
@@ -627,11 +663,51 @@ $("home").addEventListener("scroll", () => { $("bar").classList.toggle("on", $("
   pn.addEventListener("touchstart", (e) => { if (pn.scrollTop > 0) return; y0 = e.touches[0].clientY; dy = 0; pn.classList.add("drag"); }, { passive: true });
   pn.addEventListener("touchmove", (e) => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); pn.style.transform = `translateY(${dy}px)`; }, { passive: true });
   pn.addEventListener("touchend", () => { if (y0 === null) return; pn.classList.remove("drag"); pn.style.transform = ""; if (dy > 110) $("sheet").classList.remove("open"); y0 = null; }); }
-$("list").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) openChat(c.dataset.id); });
+let swipedAt = 0;
+$("list").addEventListener("click", (e) => { if (Date.now() - swipedAt < 400) return; const c = e.target.closest(".card"); if (c) openChat(c.dataset.id); });
+// swipe a sinistra per archiviare / ripristinare
+{ let st = null;
+  const list = $("list");
+  list.addEventListener("touchstart", (e) => {
+    const card = e.target.closest(".card"); if (!card) return;
+    const t = e.touches[0]; if (t.clientX < 24) return; // bordo: lo usa il menu
+    st = { card, bg: card.parentElement.querySelector(".sw-bg"), x: t.clientX, y: t.clientY, dx: 0, lock: null };
+  }, { passive: true });
+  list.addEventListener("touchmove", (e) => {
+    if (!st) return;
+    const t = e.touches[0], dx = t.clientX - st.x, dy = t.clientY - st.y;
+    if (st.lock === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) st.lock = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    if (st.lock !== "x") return;
+    e.preventDefault();
+    st.dx = Math.min(0, dx); const pull = st.dx < -0 ? st.dx : 0;
+    st.card.classList.add("drag");
+    st.card.style.transform = `translateX(${pull}px)`;
+    st.bg.style.opacity = Math.min(1, -pull / 110);
+    st.bg.classList.toggle("go", pull < -100);
+  }, { passive: false });
+  const end = () => {
+    if (!st) return; const { card, bg, dx, lock } = st; st = null;
+    if (lock !== "x") return;
+    swipedAt = Date.now();
+    card.classList.remove("drag");
+    if (dx < -100) {
+      const c = convs.find((x) => x.id === card.dataset.id), wrap = card.parentElement;
+      card.classList.add("gone"); card.style.transform = "translateX(-110%)";
+      wrap.style.height = wrap.offsetHeight + "px";
+      requestAnimationFrame(() => { wrap.style.height = "0px"; wrap.style.marginBottom = "-10px"; wrap.style.opacity = 0; });
+      setTimeout(() => { if (c) setArchived(c, !c.archived); }, 330);
+    } else {
+      card.classList.add("snap"); card.style.transform = ""; bg.style.opacity = 0;
+      setTimeout(() => card.classList.remove("snap"), 460);
+    }
+  };
+  list.addEventListener("touchend", end); list.addEventListener("touchcancel", end); }
 $("back").addEventListener("click", () => closeChat());
 $("archive").addEventListener("click", archive);
 $("send").addEventListener("click", send);
 $("draft").addEventListener("input", () => { confirmArm = null; if (current && within24h(current)) { $("send").classList.remove("confirm"); $("send").textContent = "Invia"; } });
+$("opts").addEventListener("click", (e) => { const b = e.target.closest(".opt"); if (b) pickOpt(Number(b.dataset.i)); });
+$("draft").addEventListener("input", () => $("opts").querySelectorAll(".opt").forEach((b) => b.classList.remove("on")));
 $("copyOnly").addEventListener("click", async () => { const t = $("draft").value.trim(); if (!t) return; try { await navigator.clipboard.writeText(t); toast("Copiato"); } catch { toast("Copia non riuscita"); } });
 $("clearDraft").addEventListener("click", () => { $("draft").value = ""; $("draft").focus(); });
 window.addEventListener("popstate", () => { if (document.body.classList.contains("detail-open")) closeChat(true); });
@@ -653,7 +729,10 @@ const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
 const demoConvs = [
   { id: "d1", contact_name: "Hotel Danieli · Reception", phone: "390410000001", priority: "urgente", category: "cliente", needs_reply: true, unread_count: 2, last_message_at: ago(6), last_inbound_at: ago(6),
     summary: "Chiedono un transfer per due ospiti dall'aeroporto stasera alle 21:40, volo da Londra. Aspettano conferma della disponibilità.",
-    suggested_reply: "Buonasera, ricevuto. Verifico subito la disponibilità per le 21:40 e vi confermo a breve.", promises: [], reminder: "Ti hanno scritto 6 minuti fa: serve una risposta prima di sera." },
+    suggested_reply: "Buonasera, ricevuto. Verifico subito la disponibilità per le 21:40 e vi confermo a breve.",
+    reply_options: [{ label: "Prendo tempo", text: "Buonasera, ricevuto. Verifico subito la disponibilità per le 21:40 e vi confermo a breve." },
+      { label: "Breve", text: "Ricevuto, vi confermo tra pochi minuti." },
+      { label: "Chiedo info", text: "Buonasera, certo. Mi mandate i nomi degli ospiti e il numero del volo così organizzo l'autista?" }], promises: [], reminder: "Ti hanno scritto 6 minuti fa: serve una risposta prima di sera." },
   { id: "d2", contact_name: "Marco autista", phone: "393400000002", priority: "alta", category: "lavoro", needs_reply: true, unread_count: 1, last_message_at: ago(48), last_inbound_at: ago(48),
     summary: "Chiede se domani può iniziare alle 8 invece che alle 7 per una visita.", suggested_reply: "Ciao Marco, fammi controllare i turni e ti dico entro stasera.", promises: ["dirgli se può spostare il turno"], reminder: null },
   { id: "d3", contact_name: "Giulia", phone: "393400000003", priority: "normale", category: "amici", needs_reply: false, unread_count: 0, last_message_at: ago(190), last_inbound_at: ago(200),
