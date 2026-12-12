@@ -241,6 +241,7 @@ body.detail-open #detail{transform:none}
 .send{flex:1;height:46px;border-radius:14px;background:var(--acc2);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;transition:transform .2s var(--spring),background .3s}
 .send:active{transform:scale(.97)}
 .send.confirm{background:var(--ink);color:var(--dark)}
+.send.wa{background:#25d366;color:#05210f}
 .send[disabled]{opacity:.5}
 .warn{font-size:13px;color:var(--alta);margin-top:8px}
 </style>
@@ -259,6 +260,7 @@ body.detail-open #detail{transform:none}
       <div class="draft-label"><span id="draftHint"><b>Bozza dell'agente</b> · modificala come vuoi</span><button id="clearDraft" class="hidden" style="color:var(--mute);font-size:12px">Svuota</button></div>
       <textarea id="draft" placeholder="Scrivi una risposta…"></textarea>
       <div class="actions">
+        <button class="ghost" id="copyOnly" aria-label="Copia testo">Copia</button>
         <button class="send" id="send">Invia</button>
       </div>
       <div class="warn hidden" id="warn"></div>
@@ -433,7 +435,7 @@ async function openChat(id) {
   renderInsight();
   $("draft").value = current.suggested_reply || "";
   $("clearDraft").classList.toggle("hidden", !current.suggested_reply);
-  $("draftHint").innerHTML = current.suggested_reply ? "<b>Bozza dell'agente</b> · modificala come vuoi" : "Nessuna bozza: la chat non aspetta una risposta";
+  setDraftHint();
   updateSendState();
   $("thread").innerHTML = '<div class="day">Carico i messaggi…</div>';
   document.body.classList.add("detail-open");
@@ -472,18 +474,33 @@ function closeChat(fromPop) {
   if (!fromPop && history.state?.chat) history.back();
 }
 
+function setDraftHint() {
+  if (!current) return;
+  $("draftHint").innerHTML = !current.suggested_reply ? "Scrivi una risposta"
+    : current.needs_reply ? "<b>Bozza dell'agente</b> · modificala come vuoi"
+    : "<b>Bozza dell'agente</b> · non serve rispondere, ma è pronta";
+}
 function updateSendState() {
   const ok = current && within24h(current);
   $("warn").classList.toggle("hidden", !!ok);
-  $("warn").textContent = ok ? "" : "Sono passate più di 24 ore dal suo ultimo messaggio: WhatsApp non permette di scrivergli da qui. Rispondi dal telefono.";
-  $("send").disabled = !ok;
+  $("warn").textContent = ok ? "" : "Più di 24 ore dal suo ultimo messaggio: da qui WhatsApp non lo invia. Copio il testo e ti apro la chat.";
+  $("send").disabled = false;
   $("send").classList.remove("confirm");
-  $("send").textContent = "Invia";
+  $("send").classList.toggle("wa", !ok);
+  $("send").innerHTML = ok ? "Invia" : WA_ICON + "Copia e apri WhatsApp";
+}
+const WA_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19.1z"/><path d="M9 9.5c.5 2.2 2.3 4 4.5 4.5l1-1.2 2 .9c-.2 1.2-1.2 2-2.4 1.9C10.6 15.3 8.7 13.4 8.4 9.9 8.3 8.7 9.1 7.7 10.3 7.5l.9 2z"/></svg>';
+async function copyAndOpen(text) {
+  try { await navigator.clipboard.writeText(text); toast("Messaggio copiato"); } catch { toast("Apro WhatsApp con il messaggio già scritto"); }
+  const a = document.createElement("a");
+  a.href = `https://wa.me/${String(current.phone || "").replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
+  a.target = "_blank"; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove();
 }
 
 async function send() {
   const text = $("draft").value.trim(); if (!text || !current) return;
   const name = current.contact_name || "questo contatto";
+  if (!within24h(current)) { await copyAndOpen(text); return; }
   if (confirmArm !== text) { // primo tocco: chiede conferma
     confirmArm = text; $("send").classList.add("confirm"); $("send").textContent = "Tocca ancora per inviare";
     clearTimeout(send.t); send.t = setTimeout(() => { confirmArm = null; updateSendState(); }, 4000);
@@ -496,6 +513,7 @@ async function send() {
   let msg = data?.error;
   if (error) { try { msg = (await error.context.json()).error; } catch { msg = "Invio non riuscito"; } }
   confirmArm = null;
+  if (error?.context?.status === 409) { await copyAndOpen(text); updateSendState(); return; }
   if (msg) { toast(msg); updateSendState(); return; }
   toast(`Inviato a ${name}`);
   $("draft").value = ""; updateSendState();
@@ -536,7 +554,7 @@ function subscribe() {
       renderList(row.id);
       if (current?.id === row.id) {
         current = convs.find((c) => c.id === row.id); renderInsight();
-        if (!$("draft").value && current.suggested_reply) { $("draft").value = current.suggested_reply; $("draftHint").innerHTML = "<b>Bozza dell'agente</b> · modificala come vuoi"; }
+        if (!$("draft").value && current.suggested_reply) { $("draft").value = current.suggested_reply; setDraftHint(); }
         updateSendState();
       }
     })
@@ -614,6 +632,7 @@ $("back").addEventListener("click", () => closeChat());
 $("archive").addEventListener("click", archive);
 $("send").addEventListener("click", send);
 $("draft").addEventListener("input", () => { confirmArm = null; if (current && within24h(current)) { $("send").classList.remove("confirm"); $("send").textContent = "Invia"; } });
+$("copyOnly").addEventListener("click", async () => { const t = $("draft").value.trim(); if (!t) return; try { await navigator.clipboard.writeText(t); toast("Copiato"); } catch { toast("Copia non riuscita"); } });
 $("clearDraft").addEventListener("click", () => { $("draft").value = ""; $("draft").focus(); });
 window.addEventListener("popstate", () => { if (document.body.classList.contains("detail-open")) closeChat(true); });
 $("openSettings").addEventListener("click", () => $("sheet").classList.add("open"));
@@ -638,9 +657,9 @@ const demoConvs = [
   { id: "d2", contact_name: "Marco autista", phone: "393400000002", priority: "alta", category: "lavoro", needs_reply: true, unread_count: 1, last_message_at: ago(48), last_inbound_at: ago(48),
     summary: "Chiede se domani può iniziare alle 8 invece che alle 7 per una visita.", suggested_reply: "Ciao Marco, fammi controllare i turni e ti dico entro stasera.", promises: ["dirgli se può spostare il turno"], reminder: null },
   { id: "d3", contact_name: "Giulia", phone: "393400000003", priority: "normale", category: "amici", needs_reply: false, unread_count: 0, last_message_at: ago(190), last_inbound_at: ago(200),
-    summary: "Vi siete accordati per sabato sera, nessuna domanda aperta.", suggested_reply: null, promises: ["mandarle l'indirizzo del locale"], reminder: "Le avevi promesso l'indirizzo del locale." },
+    summary: "Vi siete accordati per sabato sera, nessuna domanda aperta.", suggested_reply: "Ti mando l'indirizzo tra poco, a sabato!", promises: ["mandarle l'indirizzo del locale"], reminder: "Le avevi promesso l'indirizzo del locale." },
   { id: "d4", contact_name: "Booking Partner", phone: "393400000004", priority: "bassa", category: "servizi", needs_reply: false, unread_count: 0, last_message_at: ago(1500), last_inbound_at: ago(1500),
-    summary: "Messaggio informativo sulle nuove commissioni, nessuna azione richiesta.", suggested_reply: null, promises: [], reminder: null },
+    summary: "Messaggio informativo sulle nuove commissioni, nessuna azione richiesta.", suggested_reply: "Grazie per l'aggiornamento, ricevuto.", promises: [], reminder: null },
 ];
 const demoMsgs = {
   d1: [{ direction: "outbound", body: "Buongiorno, confermo il transfer di ieri. Grazie.", sent_at: ago(1440) },
